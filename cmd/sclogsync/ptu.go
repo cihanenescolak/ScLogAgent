@@ -95,6 +95,10 @@ func liveAll(ctx context.Context, engines []*uploader.Engine) error {
 	if len(engines) == 1 {
 		return engines[0].Live(ctx)
 	}
+	shared := &uploader.Activity{} // a game running in either folder keeps the heartbeats at full rate
+	for _, e := range engines {
+		e.Activity = shared
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var wg sync.WaitGroup

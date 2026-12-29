@@ -153,7 +153,8 @@ The client speaks the SC Log Viewer ingest protocol, version 1 (`internal/api`):
   it changes, `429 weekly_limit` pauses backups until the reported reset time.
 - Live: `Game.log` is polled every 2 s and new kept lines are posted to `/api/ingest/live` every ~5 s.
   `409 resync` resends the file from line 1, `409 complete` stops live for that session.
-- Heartbeat every 60 s.
+- Heartbeat every 60 s while a game is running (LIVE or PTU), every 5 minutes otherwise. The game counts as closed
+  once it logged `<SystemQuit>`, or after 2 hours without a new line in `Game.log` (crash).
 
 Kept lines are cut to 16384 UTF-16 code units before hashing; request bodies are capped at ~3 MB.
 

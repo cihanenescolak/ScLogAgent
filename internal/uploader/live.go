@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/cihanenescolak/ScLogAgent/internal/api"
@@ -23,6 +24,7 @@ type liveSession struct {
 	broken   bool       // server rejected it; wait for the backup upload
 	lastSend time.Time
 	warned   bool
+	quit     bool // the game logged that it is closing
 }
 
 func (l *liveSession) reset() { *l = liveSession{fromLine: 1} }
@@ -74,6 +76,9 @@ func (e *Engine) Live(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-hb.C:
+			if !e.heartbeatDue(time.Now()) {
+				continue
+			}
 			if err := e.heartbeat(ctx); err != nil && api.IsUnauthorized(err) {
 				return err
 			}
@@ -106,6 +111,7 @@ func (e *Engine) pollOnce(ctx context.Context, t *tail.Tailer, ls *liveSession) 
 			return false, err
 		}
 		if p.Missing {
+			e.Activity.closed(e.Channel)
 			return true, nil
 		}
 		if p.Rotated {
@@ -120,6 +126,14 @@ func (e *Engine) pollOnce(ctx context.Context, t *tail.Tailer, ls *liveSession) 
 				ls.pending = append(ls.pending, l)
 			}
 			ls.toLine = l.No
+			if strings.Contains(l.Text, quitMarker) {
+				ls.quit = true
+			}
+		}
+		if ls.quit {
+			e.Activity.closed(e.Channel)
+		} else {
+			e.Activity.grew(e.Channel, time.Now())
 		}
 		if ls.session == "" && t.Session() != "" {
 			ls.session = t.Session()
@@ -212,6 +226,13 @@ func (e *Engine) sendLive(ctx context.Context, t *tail.Tailer, ls *liveSession, 
 	return nil
 }
 
+// heartbeatDue decides on every heartbeat tick whether to send one. While a game runs the server needs
+// each of them (it ends the live session after 3 minutes without any); otherwise one every
+// IdleHeartbeat is enough to show the client as online and to notice a data reset.
+func (e *Engine) heartbeatDue(now time.Time) bool {
+	return e.Activity.Running(now) || now.Sub(e.lastBeat) >= e.IdleHeartbeat-e.HeartbeatInterval/2
+}
+
 func (e *Engine) heartbeat(ctx context.Context) error {
 	if e.Channel != "" {
 		return nil // reported by the primary engine
@@ -227,6 +248,7 @@ func (e *Engine) heartbeat(ctx context.Context) error {
 		}
 		return nil // transient; next tick
 	}
+	e.lastBeat = time.Now()
 	_ = e.Store.Update(func(s *state.State) { s.LastHeartbeat = time.Now().UnixMilli() })
 	if e.epoch == nil || r.DataEpoch != *e.epoch {
 		ne := r.DataEpoch

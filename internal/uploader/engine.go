@@ -70,7 +70,8 @@ type Engine struct {
 
 	PollInterval       time.Duration // Game.log polling
 	SendInterval       time.Duration // minimum gap between live posts
-	HeartbeatInterval  time.Duration
+	HeartbeatInterval  time.Duration // while a game runs
+	IdleHeartbeat      time.Duration // while no game runs
 	BackupScanInterval time.Duration // look for new backups while live
 	StableAge          time.Duration // backups younger than this are left for later
 
@@ -80,6 +81,9 @@ type Engine struct {
 	chunkMax int
 	resetHit *int // set when a reset was seen during live/heartbeat
 	batchID  string
+	// Activity is shared by the engines of all folders (nil = this engine's own).
+	Activity *Activity
+	lastBeat time.Time // last heartbeat the server answered
 	// pausedUntil: backup passes are skipped until then (weekly upload limit reached).
 	pausedUntil time.Time
 }
@@ -93,6 +97,12 @@ func (e *Engine) defaults() {
 	}
 	if e.HeartbeatInterval == 0 {
 		e.HeartbeatInterval = 60 * time.Second
+	}
+	if e.IdleHeartbeat == 0 {
+		e.IdleHeartbeat = 5 * time.Minute
+	}
+	if e.Activity == nil {
+		e.Activity = &Activity{}
 	}
 	if e.BackupScanInterval == 0 {
 		e.BackupScanInterval = 20 * time.Second
